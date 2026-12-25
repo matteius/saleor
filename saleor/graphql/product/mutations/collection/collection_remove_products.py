@@ -5,11 +5,13 @@ from .....permission.enums import ProductPermissions
 from .....product import models
 from ....core import ResolveInfo
 from ....core.context import ChannelContext
+from ....core.descriptions import ADDED_IN_323
 from ....core.doc_category import DOC_CATEGORY_PRODUCTS
 from ....core.mutations import BaseMutation
 from ....core.types import CollectionError, NonNullList
 from ....plugins.dataloaders import get_plugin_manager_promise
-from ...types import Collection, Product
+from ...types import Collection
+from .utils import get_products_by_ids_or_external_references
 
 
 class CollectionRemoveProducts(BaseMutation):
@@ -19,10 +21,26 @@ class CollectionRemoveProducts(BaseMutation):
 
     class Arguments:
         collection_id = graphene.Argument(
-            graphene.ID, required=True, description="ID of a collection."
+            graphene.ID, required=False, description="ID of a collection."
+        )
+        collection_external_reference = graphene.String(
+            required=False, description=f"External ID of a collection.{ADDED_IN_323}"
         )
         products = NonNullList(
-            graphene.ID, required=True, description="List of product IDs."
+            graphene.ID,
+            required=False,
+            description=(
+                "List of product IDs. Can't be combined with "
+                "`productExternalReferences`."
+            ),
+        )
+        product_external_references = NonNullList(
+            graphene.String,
+            required=False,
+            description=(
+                "List of product external references. Can't be combined with "
+                "`products`." + ADDED_IN_323
+            ),
         )
 
     class Meta:
@@ -33,17 +51,27 @@ class CollectionRemoveProducts(BaseMutation):
         error_type_field = "collection_errors"
 
     @classmethod
-    def perform_mutation(  # type: ignore[override]
-        cls, _root, info: ResolveInfo, /, *, collection_id, products
+    def perform_mutation(
+        cls,
+        _root,
+        info: ResolveInfo,
+        /,
+        *,
+        collection_id=None,
+        collection_external_reference=None,
+        products=None,
+        product_external_references=None,
     ):
-        collection = cls.get_node_or_error(
-            info, collection_id, field="collection_id", only_type=Collection
+        collection = cls.get_node_by_id_or_external_reference(
+            info,
+            node_id=collection_id,
+            external_reference=collection_external_reference,
+            only_type=Collection,
+            id_field="collection_id",
+            external_reference_field="collection_external_reference",
         )
-        products = cls.get_nodes_or_error(
-            products,
-            "products",
-            only_type=Product,
-            qs=models.Product.objects.all(),
+        products = get_products_by_ids_or_external_references(
+            products, product_external_references
         )
         collection.products.remove(*products)
         manager = get_plugin_manager_promise(info.context).get()

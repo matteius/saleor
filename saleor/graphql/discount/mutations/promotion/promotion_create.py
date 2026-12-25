@@ -16,13 +16,14 @@ from .....webhook.event_types import WebhookEventAsyncType
 from ....app.dataloaders import get_app_promise
 from ....channel.types import Channel
 from ....core import ResolveInfo
-from ....core.descriptions import ADDED_IN_319, ADDED_IN_323, PREVIEW_FEATURE
+from ....core.descriptions import ADDED_IN_323, PREVIEW_FEATURE
 from ....core.doc_category import DOC_CATEGORY_DISCOUNTS
 from ....core.mutations import DeprecatedModelMutation
 from ....core.scalars import JSON, DateTime
 from ....core.types import BaseInputObjectType, Error, NonNullList
 from ....core.utils import WebhookEventInfo
 from ....core.validators import validate_end_is_after_start
+from ....meta.inputs import MetadataInput, MetadataInputDescription
 from ....plugins.dataloaders import get_plugin_manager_promise
 from ....utils import get_nodes
 from ...enums import PromotionCreateErrorCode, PromotionTypeEnum
@@ -59,7 +60,6 @@ class PromotionRuleInput(PromotionRuleBaseInput):
     gifts = NonNullList(
         graphene.ID,
         description="Product variant IDs available as a gift to choose."
-        + ADDED_IN_319
         + PREVIEW_FEATURE,
     )
 
@@ -77,6 +77,22 @@ class PromotionInput(BaseInputObjectType):
         description=f"External ID of this promotion.{ADDED_IN_323}",
         required=False,
     )
+    metadata = NonNullList(
+        MetadataInput,
+        description=(
+            "Fields required to update the promotion metadata. "
+            f"{MetadataInputDescription.PUBLIC_METADATA_INPUT}" + ADDED_IN_323
+        ),
+        required=False,
+    )
+    private_metadata = NonNullList(
+        MetadataInput,
+        description=(
+            "Fields required to update the promotion private metadata. "
+            f"{MetadataInputDescription.PRIVATE_METADATA_INPUT}" + ADDED_IN_323
+        ),
+        required=False,
+    )
 
 
 class PromotionCreateInput(PromotionInput):
@@ -85,7 +101,7 @@ class PromotionCreateInput(PromotionInput):
         description=(
             "Defines the promotion type. Implicate the required promotion rules "
             "predicate type and whether the promotion rules will give the catalogue "
-            "or order discount. " + ADDED_IN_319
+            "or order discount. "
         ),
         required=True,
     )
@@ -108,6 +124,8 @@ class PromotionCreate(DeprecatedModelMutation):
         permissions = (DiscountPermissions.MANAGE_DISCOUNTS,)
         error_type_class = PromotionCreateError
         doc_category = DOC_CATEGORY_DISCOUNTS
+        support_meta_field = True
+        support_private_meta_field = True
         webhook_events_info = [
             WebhookEventInfo(
                 type=WebhookEventAsyncType.PROMOTION_CREATED,
@@ -216,7 +234,9 @@ class PromotionCreate(DeprecatedModelMutation):
         instance = cls.get_instance(info, **data)
         data = data["input"]
         cleaned_input = cls.clean_input(info, instance, data)
+        metadata, private_metadata = cls.clean_metadata_input(cleaned_input)
         instance = cls.construct_instance(instance, cleaned_input)
+        cls.validate_and_update_metadata(instance, metadata, private_metadata)
         cls.clean_instance(info, instance)
         with transaction.atomic():
             cls.save(info, instance, cleaned_input)

@@ -29,7 +29,7 @@ from sentry_sdk.scrubber import DEFAULT_DENYLIST, DEFAULT_PII_DENYLIST, EventScr
 
 from . import PatchedSubscriberExecutionContext, __version__
 from .account.i18n_rules_override import i18n_rules_override
-from .core.cleaners.html import HtmlCleanerSettings
+from .core.cleaners.editorjs import EditorJsCleanerSettings
 from .core.db.patch import patch_db
 from .core.languages import LANGUAGES as CORE_LANGUAGES
 from .core.rlimit import validate_and_set_rlimit
@@ -497,6 +497,11 @@ AUTH_PASSWORD_VALIDATORS = [
         "OPTIONS": {"min_length": 8},
     }
 ]
+
+# One of: "builtin" (recommended), "pydantic_core", or "meteorjson" (discouraged)
+JSON_ENCODER = os.environ.get("JSON_ENCODER", "builtin")
+# One of: "builtin" (recommended), "jiter", or "meteorjson" (discouraged)
+JSON_DECODER = os.environ.get("JSON_DECODER", "builtin")
 
 DEFAULT_COUNTRY: str = os.environ.get("DEFAULT_COUNTRY", "US")
 DEFAULT_DECIMAL_PLACES = 3
@@ -1237,6 +1242,24 @@ BREAKER_BOARD_DRY_RUN_SYNC_EVENTS = get_list(
 
 TELEMETRY_TRACER_CLASS = "saleor.core.telemetry.trace.Tracer"
 TELEMETRY_METER_CLASS = "saleor.core.telemetry.metric.Meter"
+# OpenTelemetry library instrumentors enabled when telemetry is initialized, by
+# entry point name in the `opentelemetry_instrumentor` group (registered by the
+# opentelemetry-instrumentation-* packages). They produce spans for database
+# queries, cache and broker calls, AWS calls and Celery tasks. The
+# threading instrumentor produces no spans of its own, it carries the current trace
+# context into threads and thread pools (for example the ones boto3 uses for S3
+# uploads and downloads), so spans created there keep their parent.
+#
+# The requests instrumentor (opentelemetry-instrumentation-requests) is deliberately not installed and must not be added here. It opens its own span for every outgoing HTTP request and writes that span's context into the `traceparent` header. For webhooks this overwrites the `traceparent` that `send_webhook_using_http` injects for the `webhooks.<event>` span, so apps would continue the instrumentor's span instead of the webhook span, and the header sent would differ from the one stored in the delivery attempt's `request_headers`. Every other outgoing call would get a `traceparent` with internal span ids.
+#
+# Set to an empty string to disable library instrumentation.
+TELEMETRY_INSTRUMENTORS = get_list(
+    os.environ.get("TELEMETRY_INSTRUMENTORS", "psycopg,celery,redis,botocore,threading")
+)
+# Request paths, matched exactly, that get no request span. Health and readiness probes are called many times a second and do nothing worth tracing.
+TELEMETRY_UNTRACED_PATHS = get_list(
+    os.environ.get("TELEMETRY_UNTRACED_PATHS", "/health/")
+)
 # Whether to raise or log exceptions for telemetry unit conversion errors
 # Disabled by default to prevent disruptions caused by unexpected unit conversion issues
 TELEMETRY_RAISE_UNIT_CONVERSION_ERRORS = False
@@ -1258,7 +1281,7 @@ GRAPHQL_CACHE_SUFFIX = os.environ.get("GRAPHQL_CACHE_SUFFIX", "")
 #       user-experience on the client-side (https://github.com/editor-js/list/blob/f8cde313224499ed5bcf3e93864fc11c45fe7efb/README.md#config-params)
 EDITOR_JS_LISTS_MAX_DEPTH = int(os.environ.get("EDITOR_JS_LISTS_MAX_DEPTH", 10))
 
-HTML_CLEANER_PREFS = HtmlCleanerSettings.parse()
+EDITOR_JS_CLEANER_PREFS = EditorJsCleanerSettings.parse()
 
 # File upload settings
 # Allowed mime types for file uploads (safe, non-executable formats)
