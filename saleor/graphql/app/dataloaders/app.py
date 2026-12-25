@@ -1,9 +1,11 @@
 import hashlib
 from collections import defaultdict
+from contextlib import suppress
 from dataclasses import dataclass
 
 from django.contrib.auth.hashers import check_password
 from django.core.cache import cache
+from redis.exceptions import ConnectionError as RedisConnectionError
 
 from ....app.models import App, AppToken
 from ...core.dataloaders import DataLoader
@@ -53,14 +55,19 @@ class AppByTokenLoader(DataLoader[str, App]):
         self, token_info: TokenInfo, token_id: int, auth_token: str, app_id: int
     ):
         """Check if the token is valid and return the app ID."""
-        cached_data = cache.get(token_info.cache_key)
+        try:
+            cached_data = cache.get(token_info.cache_key)
+        except RedisConnectionError:
+            # The database token is authoritative even if Redis is offline.
+            return app_id if check_password(token_info.raw_token, auth_token) else None
         if cached_data:
             cached_app_id, cached_token_id = cached_data
             if token_id == cached_token_id:
                 return cached_app_id
         elif check_password(token_info.raw_token, auth_token):
             cache_data = (app_id, token_id)
-            cache.set(token_info.cache_key, cache_data, CACHE_TIMEOUT)
+            with suppress(RedisConnectionError):
+                cache.set(token_info.cache_key, cache_data, CACHE_TIMEOUT)
             return app_id
         return None
 
@@ -71,7 +78,8 @@ class AppByTokenLoader(DataLoader[str, App]):
         for token_infos in last_4s_to_raw_token_map.values():
             for token_info in token_infos:
                 if token_info.raw_token not in tokens_found:
-                    cache.delete(token_info.cache_key)
+                    with suppress(RedisConnectionError):
+                        cache.delete(token_info.cache_key)
 
     def batch_load(self, keys):
         last_4s_to_raw_token_map = defaultdict(list)
@@ -88,13 +96,13 @@ class AppByTokenLoader(DataLoader[str, App]):
             .values_list("auth_token", "token_last_4", "app_id", "id")
         )
         tokens_found = set()
-        for auth_token, token_last_4, app_id, token_id in tokens:
+        for auth_token, token_last_4, candidate_id, token_id in tokens:
             for token_info in last_4s_to_raw_token_map[token_last_4]:
                 if token_info.raw_token in tokens_found:
                     # Skip if we already checked this token
                     continue
                 app_id = self.get_and_cache_app_id(
-                    token_info, token_id, auth_token, app_id
+                    token_info, token_id, auth_token, candidate_id
                 )
                 if app_id:
                     authed_apps[token_info.raw_token] = app_id

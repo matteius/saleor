@@ -27,6 +27,16 @@ from ..tasks import (
 )
 
 
+@pytest.fixture(autouse=True)
+def capture_task_logs_once(monkeypatch):
+    # Route to pytest's root capture handler directly. Celery worker handlers
+    # can also forward to root, duplicating records when propagation is enabled.
+    monkeypatch.setattr(task_logger, "parent", logging.getLogger())
+    monkeypatch.setattr(task_logger, "handlers", [])
+    monkeypatch.setattr(task_logger, "propagate", True)
+    monkeypatch.setattr(task_logger, "level", logging.INFO)
+
+
 def test_delete_expired_anonymous_checkouts(checkouts_list, variant, customer_user):
     # given
     now = timezone.now()
@@ -611,10 +621,6 @@ def test_automatic_checkout_completion_transaction_flow(
     checkout = checkout_with_prices
     checkout_pk = checkout.pk
 
-    # allow catching the log in caplog
-    parent_logger = task_logger.parent
-    parent_logger.propagate = True
-
     transaction_item_generator(
         checkout_id=checkout.pk, charged_value=checkout.total.gross.amount
     )
@@ -662,10 +668,6 @@ def test_automatic_checkout_completion_payment_flow(
     checkout.gift_cards.clear()
     checkout.payments.add(payment_dummy)
 
-    # allow catching the log in caplog
-    parent_logger = task_logger.parent
-    parent_logger.propagate = True
-
     # when
     with django_capture_on_commit_callbacks(execute=True):
         automatic_checkout_completion_task(checkout.pk)
@@ -700,10 +702,6 @@ def test_automatic_checkout_completion_missing_checkout(checkout, caplog):
     # given
     checkout.delete()
 
-    # allow catching the log in caplog
-    parent_logger = task_logger.parent
-    parent_logger.propagate = True
-
     # when
     automatic_checkout_completion_task(checkout.pk)
 
@@ -727,10 +725,6 @@ def test_automatic_checkout_completion_unavailable_variant(
     variant = line.variant
     product = line.variant.product
     product.channel_listings.update(is_published=False)
-
-    # allow catching the log in caplog
-    parent_logger = task_logger.parent
-    parent_logger.propagate = True
 
     transaction_item_generator(
         checkout_id=checkout.pk, charged_value=checkout.total.gross.amount
@@ -782,10 +776,6 @@ def test_automatic_checkout_completion_line_without_listing(
         **{listing_filter_field: variant.id},
     ).delete()
 
-    # allow catching the log in caplog
-    parent_logger = task_logger.parent
-    parent_logger.propagate = True
-
     transaction_item_generator(
         checkout_id=checkout.pk, charged_value=checkout.total.gross.amount
     )
@@ -815,10 +805,6 @@ def test_automatic_checkout_completion_error_raised(
     checkout_pk = checkout.pk
     checkout.assigned_delivery = checkout_delivery(checkout)
     checkout.save(update_fields=["assigned_delivery"])
-
-    # allow catching the log in caplog
-    parent_logger = task_logger.parent
-    parent_logger.propagate = True
 
     # when
     automatic_checkout_completion_task(checkout.pk)
@@ -857,10 +843,6 @@ def test_automatic_checkout_completion_missing_lines(
     # delete lines
     checkout.lines.all().delete()
 
-    # allow catching the log in caplog
-    parent_logger = task_logger.parent
-    parent_logger.propagate = True
-
     transaction_item_generator(
         checkout_id=checkout.pk, charged_value=checkout.total.gross.amount
     )
@@ -898,10 +880,6 @@ def test_automatic_checkout_completion_missing_delivery_method(
     )
     checkout_pk = checkout.pk
 
-    # allow catching the log in caplog
-    parent_logger = task_logger.parent
-    parent_logger.propagate = True
-
     transaction_item_generator(
         checkout_id=checkout.pk, charged_value=checkout.total.gross.amount
     )
@@ -932,10 +910,6 @@ def test_trigger_automatic_checkout_completion_task_no_channels(
     Channel.objects.all().update(automatically_complete_fully_paid_checkouts=False)
     Checkout.objects.update(authorize_status=CheckoutAuthorizeStatus.FULL)
 
-    # allow catching the log in caplog
-    parent_logger = task_logger.parent
-    parent_logger.propagate = True
-
     # when
     trigger_automatic_checkout_completion_task()
 
@@ -963,10 +937,6 @@ def test_trigger_automatic_checkout_completion_task_no_eligible_checkouts(
             "automatic_completion_delay",
         ]
     )
-
-    # allow catching the log in caplog
-    parent_logger = task_logger.parent
-    parent_logger.propagate = True
 
     # when
     trigger_automatic_checkout_completion_task()

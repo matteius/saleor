@@ -4,6 +4,7 @@ from django.conf import settings
 from django.contrib.sites.models import Site
 from django.core.cache import cache
 from jwt import InvalidTokenError
+from redis.exceptions import ConnectionError as RedisConnectionError
 
 from ..account.models import User
 from ..core.auth import get_token_from_request
@@ -40,7 +41,13 @@ def clear_allow_storefront_traffic_cache() -> None:
 
 def get_allow_storefront_traffic() -> bool:
     cache_key = _get_allow_storefront_traffic_cache_key()
-    allow_storefront_traffic = cache.get(cache_key)
+    try:
+        allow_storefront_traffic = cache.get(cache_key)
+    except RedisConnectionError:
+        # Read the primary on cache outage. Never default to allowing traffic.
+        return SiteSettings.objects.get(
+            site=Site.objects.get_current()
+        ).allow_storefront_traffic
     if allow_storefront_traffic is None:
         allow_storefront_traffic = (
             SiteSettings.objects.using(settings.DATABASE_CONNECTION_REPLICA_NAME)

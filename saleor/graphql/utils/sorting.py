@@ -22,7 +22,7 @@ def _sort_queryset_by_attribute(queryset, sorting_attribute, sorting_direction):
     return queryset
 
 
-def sort_queryset_for_connection(iterable, args, allow_replica):
+def sort_queryset_for_connection(iterable, args, allow_replica, *, context=None):
     sort_by = args.get("sort_by")
     reversed = True if "last" in args else False
     if sort_by:
@@ -31,7 +31,9 @@ def sort_queryset_for_connection(iterable, args, allow_replica):
             sort_by=sort_by,
             reversed=reversed,
             channel_slug=args.get("channel")  # type: ignore[arg-type]
-            or get_default_channel_slug_or_graphql_error(allow_replica=allow_replica),
+            or get_default_channel_slug_or_graphql_error(
+                allow_replica=allow_replica, context=context
+            ),
         )
     else:
         iterable, sort_by = sort_queryset_by_default(

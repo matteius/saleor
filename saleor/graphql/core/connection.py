@@ -362,7 +362,7 @@ def create_connection_slice(
 
     allow_replica = getattr(info.context, "allow_replica", False)
     queryset, sort_by = sort_queryset_for_connection(
-        iterable=queryset, args=args, allow_replica=allow_replica
+        iterable=queryset, args=args, allow_replica=allow_replica, context=info.context
     )
     args["sort_by"] = sort_by
 
@@ -548,7 +548,7 @@ def filter_qs(
     filter_input["channel"] = (
         args.get("channel")
         or filter_channel
-        or get_default_channel_slug_or_graphql_error(allow_replica)
+        or get_default_channel_slug_or_graphql_error(allow_replica, context=request)
     )
 
     if currency := args.get("currency"):

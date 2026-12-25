@@ -14,7 +14,7 @@ from asgiref.typing import (
 )
 from django.apps import apps
 from django.conf import settings
-from django.db import connections
+from django.db import OperationalError, connections
 from django.db.models import Count
 from django.utils import timezone
 
@@ -30,20 +30,30 @@ async def send_usage_telemetry_task():
     # Randomize the start of actual logic to avoid sending data more than once.
     await asyncio.sleep(random.randint(0, 5))
 
-    try:
-        data = await sync_to_async(get_usage_telemetry, thread_sensitive=False)()
-        if data is None:
-            return
+    # A cold worker can start before DNS or PostgreSQL is ready. Only retry
+    # collection, never the outbound POST. A failed lookup has no report to undo.
+    for attempt in range(2):
+        try:
+            data = await sync_to_async(get_usage_telemetry, thread_sensitive=False)()
+            break
+        except OperationalError:
+            if attempt:
+                logger.warning("Usage telemetry deferred: database unavailable")
+                return
+            await asyncio.sleep(2)
+    if data is None:
+        return
 
+    try:
         await sync_to_async(send_usage_telemetry, thread_sensitive=False)(data)
     except Exception:
         logger.exception("Sending usage telemetry has failed")
-
-        # Sending usage telemetry data failed, reset the field so during subsequent startup procedure
-        # another attempt will be made.
-        await sync_to_async(update_usage_telemetry_reported_at, thread_sensitive=False)(
-            dt=None, close_connections=True
-        )
+        try:
+            await sync_to_async(
+                update_usage_telemetry_reported_at, thread_sensitive=False
+            )(dt=None, close_connections=True)
+        except OperationalError:
+            logger.warning("Could not reset the usage telemetry timestamp")
 
 
 def get_usage_telemetry():

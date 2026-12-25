@@ -1,6 +1,7 @@
 from unittest.mock import patch
 
 from django.utils import timezone
+from redis.exceptions import ConnectionError as RedisConnectionError
 
 from ....app.models import App, AppToken
 from ...context import SaleorContext
@@ -299,3 +300,18 @@ def test_app_by_token_loader_tokens_with_same_last_4(
     assert fetched_app2.id == app2.id == cached_app_id2
     # Check that the cache was set once during given test section and second time inside dataloader
     assert mocked_cache.set.call_count == 2
+
+
+@patch("saleor.graphql.app.dataloaders.app.cache")
+def test_disconnected_cache_checks_full_token(mocked_cache, app):
+    # given
+    mocked_cache.get.side_effect = RedisConnectionError
+    mocked_cache.delete.side_effect = RedisConnectionError
+    app.tokens.create(name="test", auth_token="valid_token")
+    loader = AppByTokenLoader(SaleorContext())
+
+    # when
+    result = loader.batch_load(["invalid_token", "valid_token"])
+
+    # then
+    assert result == [None, app]

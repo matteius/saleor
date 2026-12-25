@@ -1,11 +1,14 @@
 from types import SimpleNamespace
+from unittest.mock import patch
 
 import pytest
 from jwt import InvalidTokenError
+from redis.exceptions import ConnectionError as RedisConnectionError
 
 from saleor.core.auth import SALEOR_AUTH_HEADER
 from saleor.graphql.storefront_traffic import (
     clear_allow_storefront_traffic_cache,
+    get_allow_storefront_traffic,
     is_storefront_traffic_blocked,
 )
 
@@ -132,3 +135,18 @@ def test_unexpected_user_object_is_not_privileged(site_settings):
     # when / then
     with pytest.warns(UserWarning, match="An invalid user object was found"):
         assert is_storefront_traffic_blocked(request) is True
+
+
+@pytest.mark.parametrize("allowed", [True, False])
+def test_disconnected_cache_uses_database_policy(site_settings, allowed):
+    # given
+    _set_allow_storefront_traffic(site_settings, allowed)
+    with patch(
+        "saleor.graphql.storefront_traffic.cache.get",
+        side_effect=RedisConnectionError,
+    ):
+        # when
+        result = get_allow_storefront_traffic()
+
+    # then
+    assert result is allowed
