@@ -2775,7 +2775,7 @@ dev = [
     { name = "poethepoet", specifier = ">=0.32.2,<0.33" },
     { name = "pre-commit", specifier = "~=4.0" },
     { name = "pytest", specifier = ">=9.0.3,<10" },
-    { name = "pytest-asyncio", specifier = ">=1.0.0,<2" },
+    { name = "pytest-asyncio", specifier = ">=1.5.0,<2" },
     { name = "pytest-celery", specifier = ">=1.0.1,<2" },
     { name = "pytest-cov", specifier = ">=6.0.0,<7" },
     { name = "pytest-django", specifier = "==4.11.1" },
